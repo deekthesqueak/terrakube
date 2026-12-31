@@ -363,6 +363,48 @@ class ApiTerraformStateImplTest {
     }
 
     @Test
+    void asksTheApiWhetherAStateIsTheVersionRecordedLast() {
+        TerraformJob job = new TerraformJob();
+        job.setOrganizationId("org");
+        job.setWorkspaceId("ws");
+        job.setJobId("42");
+        job.setStepId("step");
+        String state = "{\"serial\":7,\"lineage\":\"a b&c\"}";
+        String path = "/api/v1/internal/storage/organization/org/workspace/ws/job/42/state/latest/matches";
+        AtomicReference<String> query = new AtomicReference<>();
+        AtomicReference<String> answer = new AtomicReference<>("true");
+        server.createContext(path, exchange -> {
+            query.set(exchange.getRequestURI().getRawQuery());
+            lastAuth.set(exchange.getRequestHeaders().getFirst("Authorization"));
+            byte[] body = answer.get().getBytes();
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+
+        assertTrue(apiState.isLatestRecordedState(job, state));
+        assertEquals("serial=7&lineage=a+b%26c&md5=" + org.apache.commons.codec.digest.DigestUtils.md5Hex(state), query.get());
+        assertEquals("Bearer svc-jwt", lastAuth.get());
+
+        answer.set("false");
+        assertFalse(apiState.isLatestRecordedState(job, state));
+        assertFalse(apiState.isLatestRecordedState(job, " "));
+    }
+
+    @Test
+    void aStateItCannotCompareCountsAsNew() {
+        TerraformJob job = new TerraformJob();
+        job.setOrganizationId("org");
+        job.setWorkspaceId("ws");
+        job.setJobId("42");
+        job.setStepId("step");
+
+        assertFalse(apiState.isLatestRecordedState(job, "{\"serial\":7}"));
+        server.stop(0);
+        assertFalse(apiState.isLatestRecordedState(job, "{\"serial\":7}"));
+    }
+
+    @Test
     void doesNotFollowRedirectsOnAuthenticatedApiRequests() throws Exception {
         String orgId = UUID.randomUUID().toString();
         String wsId = UUID.randomUUID().toString();

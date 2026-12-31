@@ -8,6 +8,7 @@ import io.terrakube.api.plugin.storage.SizeLimitedInputStream;
 import io.terrakube.api.plugin.storage.StorageTypeService;
 import io.terrakube.api.plugin.storage.UploadSpool;
 import io.terrakube.api.plugin.storage.model.PresignedUrl;
+import io.terrakube.api.repository.HistoryRepository;
 import io.terrakube.api.repository.StepRepository;
 import io.terrakube.api.rs.job.Job;
 import io.terrakube.api.rs.job.JobStatus;
@@ -100,6 +101,13 @@ public class ExecutorStorageController {
     @Autowired(required = false)
     void setStateService(StateService stateService) {
         this.stateService = stateService;
+    }
+
+    private HistoryRepository historyRepository;
+
+    @Autowired(required = false)
+    void setHistoryRepository(HistoryRepository historyRepository) {
+        this.historyRepository = historyRepository;
     }
 
     public ExecutorStorageController(StorageTypeService storageTypeService, ExecutorServiceScope executorServiceScope) {
@@ -373,6 +381,28 @@ public class ExecutorStorageController {
         return handleStateHistoryUpload(orgId, wsId, jobId, stateFilename, authentication, request, true);
     }
 
+    @GetMapping(value = "/organization/{orgId}/workspace/{wsId}/job/{jobId}/state/latest/matches",
+            produces = MediaType.TEXT_PLAIN_VALUE)
+    public ResponseEntity<String> latestStateMatches(
+            @PathVariable String orgId,
+            @PathVariable String wsId,
+            @PathVariable String jobId,
+            @RequestParam int serial,
+            @RequestParam String lineage,
+            @RequestParam String md5,
+            Authentication authentication) {
+        AuthorizedJob authorized = validateAndAuthorizeJobWorkspace(authentication, orgId, wsId, jobId);
+        extractAndValidateTokenStepId(authorized.claims(), authorized.jobId());
+        Job job = authorized.boundJob();
+        boolean matches = historyRepository != null && job != null && job.getWorkspace() != null
+                && historyRepository.findFirstByWorkspaceOrderByCreatedDateDescIdDesc(job.getWorkspace())
+                        .map(latest -> latest.getSerial() == serial
+                                && lineage.equals(latest.getLineage())
+                                && md5.equals(latest.getMd5()))
+                        .orElse(false);
+        return ResponseEntity.ok(String.valueOf(matches));
+    }
+
     private ResponseEntity<Void> handleStateHistoryUpload(
             String orgId,
             String wsId,
@@ -384,7 +414,7 @@ public class ExecutorStorageController {
         AuthorizedJob authorized = validateAndAuthorizeJobWorkspace(authentication, orgId, wsId, jobId);
         requireUuid(stateFilename, "stateFilename");
         String stepId = extractAndValidateTokenStepId(authorized.claims(), authorized.jobId());
-        if (stepId == null || stateService == null || !stateService.isStepWriteAuthorized(UUID.fromString(stepId))) {
+        if (stepId == null || stateService == null || !stateService.isStepHistoryWriteAuthorized(UUID.fromString(stepId))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Step is not authorized to write state history");
         }
         enforceContentLength(request, maxPlanBytes);

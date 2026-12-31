@@ -85,6 +85,15 @@ public interface TerraformState {
     void saveStateJson(TerraformJob terraformJob, String applyJSON, String rawState);
 
     /**
+     * Whether the workspace's last recorded state version is this state, so a plan does not record it again.
+     *
+     * @return {@code false} when this backend cannot tell or the lookup failed.
+     */
+    default boolean isLatestRecordedState(TerraformJob terraformJob, String rawState) {
+        return false;
+    }
+
+    /**
      * Saves the output of a step, held in a buffer that can be larger than memory, followed by its error output.
      * The backends stream it to the object store, so the upload does not need the output as one String.
      */

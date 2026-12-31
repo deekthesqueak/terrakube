@@ -416,6 +416,11 @@ const workspaceTabRoutes: RouteObject[] = [
     handle: workspacePage,
   },
   {
+    path: ":id/settings/state-backend",
+    element: <WorkspaceDetailsRoute selectedTab="6" settingsSection="state-backend" />,
+    handle: workspacePage,
+  },
+  {
     path: ":id/settings/state-shared",
     element: <WorkspaceDetailsRoute selectedTab="6" settingsSection="state-shared" />,
     handle: workspacePage,
@@ -573,6 +578,11 @@ const routes: RouteObject[] = [
       {
         path: "/workspaces/:id/settings/drift",
         element: <WorkspaceDetailsRoute selectedTab="6" settingsSection="drift" />,
+        handle: workspacePage,
+      },
+      {
+        path: "/workspaces/:id/settings/state-backend",
+        element: <WorkspaceDetailsRoute selectedTab="6" settingsSection="state-backend" />,
         handle: workspacePage,
       },
       {

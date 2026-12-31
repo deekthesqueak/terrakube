@@ -55,6 +55,7 @@ import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import io.terrakube.common.credentials.DynamicCredentialFlags;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -75,6 +76,7 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
     private static final String STEP_SEPARATOR = "***************************************";
     // Variables the HTTP, S3, azurerm and gcs backends read their credentials from.
     private static final List<String> BACKEND_CREDENTIAL_PREFIXES = List.of("TF_HTTP_", "AWS_", "ARM_", "GOOGLE_");
+    private static final String VARIABLE_ENVIRONMENT_PREFIX = "TF_VAR_";
     // Was 2000ms: the structured panel could sit on stale (or, worse, entirely empty - see
     // lastFlush below) data for up to 2s at a time while resources were actively transitioning,
     // which reads as sluggish for anything that completes faster than that. Halved rather than
@@ -384,6 +386,10 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
 
 
             log.warn("Terraform plan Executed: {} Exit Code: {}", executionPlan, exitCode);
+
+            if (executionPlan && terraformJob.isExternalStateBackend()) {
+                snapshotExternalState(terraformJob, terraformWorkingDir, executorTempDirectory);
+            }
 
             scriptAfterSuccessPlan = executePostOperationScripts(terraformJob, terraformWorkingDir, planOutput, executionPlan);
 
@@ -1140,6 +1146,85 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
         log.warn("Terraform operation failed, running onFailure scripts completed");
     }
 
+    /**
+     * Records the state a plan read, so that a workspace that only plans has something to show. The commands
+     * only read, and a failure never fails the plan.
+     */
+    private void snapshotExternalState(TerraformJob terraformJob, File terraformWorkingDirectory, File executorTempDirectory) {
+        try {
+            TextStringBuilder jsonState = new TextStringBuilder();
+            TextStringBuilder rawTfState = new TextStringBuilder();
+            TextStringBuilder showError = new TextStringBuilder();
+            TextStringBuilder statePullError = new TextStringBuilder();
+            TerraformProcessData terraformProcessData = getTerraformProcessData(terraformJob, terraformWorkingDirectory, executorTempDirectory);
+            terraformProcessData.setTerraformVariables(new HashMap());
+            terraformProcessData.setTerraformEnvironmentVariables(
+                    AwsProviderConfigFiles.terraformEnvironment(terraformJob, stateReadEnvironment(terraformJob)));
+            boolean shown = Boolean.TRUE.equals(terraformClient.show(terraformProcessData,
+                    getStringConsumer(jsonState), getStringConsumer(showError)).get());
+            boolean pulled = Boolean.TRUE.equals(terraformClient.statePull(terraformProcessData,
+                    getStringConsumer(rawTfState), getStringConsumer(statePullError)).get());
+            // Only stderr is logged: stdout may hold part of the state.
+            if (!shown || !pulled) {
+                log.warn("No state snapshot after the plan of job {}: show {} state pull {}",
+                        terraformJob.getJobId(), showError, statePullError);
+                return;
+            }
+            if (rawTfState.toString().isBlank()) {
+                log.info("No state snapshot after the plan of job {}: the backend holds no state yet", terraformJob.getJobId());
+                return;
+            }
+            if (terraformState.isLatestRecordedState(terraformJob, rawTfState.toString())) {
+                log.info("No state snapshot after the plan of job {}: the state is the version recorded last",
+                        terraformJob.getJobId());
+                return;
+            }
+            terraformState.saveStateJson(terraformJob, jsonState.toString(), rawTfState.toString());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            log.warn("No state snapshot after the plan of job {}: interrupted", terraformJob.getJobId());
+        } catch (IOException | ExecutionException | RuntimeException e) {
+            log.warn("No state snapshot after the plan of job {}: {}", terraformJob.getJobId(), e.getMessage());
+        }
+    }
+
+    /**
+     * The environment of show, state pull and output: the backend credentials and, for an external state
+     * backend, the input variables its backend block may use.
+     */
+    static HashMap<String, String> stateReadEnvironment(TerraformJob terraformJob) {
+        HashMap<String, String> environment = new HashMap<>();
+        boolean external = terraformJob.isExternalStateBackend();
+        if (terraformJob.getEnvironmentVariables() != null) {
+            terraformJob.getEnvironmentVariables().forEach((key, value) -> {
+                boolean credential = BACKEND_CREDENTIAL_PREFIXES.stream().anyMatch(key::startsWith);
+                if (credential || (external && key.startsWith(VARIABLE_ENVIRONMENT_PREFIX))) {
+                    environment.put(key, value);
+                }
+            });
+        }
+        environment.putAll(backendVariableEnvironment(terraformJob));
+        return environment;
+    }
+
+    /**
+     * Terraform variables as {@code TF_VAR_} entries, for the commands that take no {@code -var} (init, show,
+     * state pull) but still evaluate an external backend block that uses them.
+     */
+    static Map<String, String> backendVariableEnvironment(TerraformJob terraformJob) {
+        Map<String, String> environment = new HashMap<>();
+        if (!terraformJob.isExternalStateBackend() || terraformJob.getVariables() == null) {
+            return environment;
+        }
+        Map<String, String> structured = terraformJob.getHclVariables();
+        terraformJob.getVariables().forEach((key, value) -> {
+            if (value != null && (structured == null || !structured.containsKey(key))) {
+                environment.put(VARIABLE_ENVIRONMENT_PREFIX + key, value);
+            }
+        });
+        return environment;
+    }
+
     private void handleTerraformStateChange(TerraformJob terraformJob, File terraformWorkingDirectory, File executorTempDirectory,
                                             Consumer<String> outputConsumer)
             throws IOException, ExecutionException, InterruptedException {
@@ -1150,15 +1235,8 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
         TextStringBuilder statePullError = new TextStringBuilder();
         TerraformProcessData terraformProcessData = getTerraformProcessData(terraformJob, terraformWorkingDirectory, executorTempDirectory);
         terraformProcessData.setTerraformVariables(new HashMap());
-        HashMap<String, String> backendCredentials = new HashMap<>();
-        if (terraformJob.getEnvironmentVariables() != null) {
-            terraformJob.getEnvironmentVariables().forEach((key, value) -> {
-                if (BACKEND_CREDENTIAL_PREFIXES.stream().anyMatch(key::startsWith)) {
-                    backendCredentials.put(key, value);
-                }
-            });
-        }
-        terraformProcessData.setTerraformEnvironmentVariables(AwsProviderConfigFiles.terraformEnvironment(terraformJob, backendCredentials));
+        terraformProcessData.setTerraformEnvironmentVariables(
+                AwsProviderConfigFiles.terraformEnvironment(terraformJob, stateReadEnvironment(terraformJob)));
         Boolean showJsonState = terraformClient.show(terraformProcessData,
                 getStringConsumer(jsonState), getStringConsumer(showError)).get();
         Boolean showRawState = terraformClient.statePull(terraformProcessData,
@@ -1436,6 +1514,14 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
         }
 
         log.warn("Terraform init Executed Successfully: {}", initSuccessful);
+        if (initSuccessful && terraformJob.isExternalStateBackend()) {
+            Optional<String> refusal = DeclaredStateBackend.refusal(
+                    terraformWorkingDirectory, terraformProcessData.getTerraformEnvironmentVariables(), objectMapper);
+            if (refusal.isPresent()) {
+                output.accept(refusal.get());
+                return false;
+            }
+        }
         return initSuccessful;
     }
 
@@ -1650,21 +1736,27 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
             File workspaceRootDirectory
     ) {
 
-        terraformState.getBackendStateFile(
-                terraformJob.getOrganizationId(),
-                terraformJob.getWorkspaceId(),
-                terraformJob.getJobId(),
-                terraformJob.getStepId(),
-                terraformWorkingDir,
-                terraformJob.getTerraformVersion()
-        );
+        Map<String, String> backendEnv = null;
+        if (terraformJob.isExternalStateBackend()) {
+            log.info("Job {} uses the state backend declared by the workspace, no backend override is written",
+                    terraformJob.getJobId());
+        } else {
+            terraformState.getBackendStateFile(
+                    terraformJob.getOrganizationId(),
+                    terraformJob.getWorkspaceId(),
+                    terraformJob.getJobId(),
+                    terraformJob.getStepId(),
+                    terraformWorkingDir,
+                    terraformJob.getTerraformVersion()
+            );
 
-        Map<String, String> backendEnv = terraformState.getBackendEnvironmentVariables(
-                terraformJob.getOrganizationId(),
-                terraformJob.getWorkspaceId(),
-                terraformJob.getJobId(),
-                terraformJob.getStepId()
-        );
+            backendEnv = terraformState.getBackendEnvironmentVariables(
+                    terraformJob.getOrganizationId(),
+                    terraformJob.getWorkspaceId(),
+                    terraformJob.getJobId(),
+                    terraformJob.getStepId()
+            );
+        }
         if (backendEnv != null && !backendEnv.isEmpty()) {
             if (terraformJob.getEnvironmentVariables() == null) {
                 terraformJob.setEnvironmentVariables(new HashMap<>());
@@ -1678,6 +1770,12 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
                 terraformJob
         );
         environmentVariables = withoutRejectedBackendConfig(environmentVariables, terraformJob);
+        Map<String, String> backendVariables = backendVariableEnvironment(terraformJob);
+        if (!backendVariables.isEmpty()) {
+            // Copied so the job's own map keeps what the user set.
+            environmentVariables = environmentVariables == null ? new HashMap<>() : new HashMap<>(environmentVariables);
+            environmentVariables.putAll(backendVariables);
+        }
         if (hasRunVariablesFile(terraformJob)) {
             File runVariablesFile = writeRunVariablesFile(terraformJob, workspaceRootDirectory);
             // Copied so the job's own map never accumulates arguments across the calls of one step.
@@ -1705,7 +1803,8 @@ public class TerraformExecutorServiceImpl implements TerraformExecutor {
      */
     private HashMap<String, String> withoutRejectedBackendConfig(HashMap<String, String> environmentVariables, TerraformJob terraformJob) {
         String name = "TF_CLI_ARGS_init";
-        if (!terraformState.rejectsBackendConfigArguments() || environmentVariables == null) {
+        if (!terraformState.rejectsBackendConfigArguments() || environmentVariables == null
+                || terraformJob.isExternalStateBackend()) {
             return environmentVariables;
         }
         BackendConfigArguments.Stripped stripped = BackendConfigArguments.strip(environmentVariables.get(name));

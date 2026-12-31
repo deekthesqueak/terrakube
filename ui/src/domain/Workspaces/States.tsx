@@ -90,6 +90,7 @@ export const States = ({
   const [previousRawState, setPreviousRawState] = useState<Loaded>();
   const [activeTab, setActiveTab] = useState("diagram");
   const [rollbackOpen, setRollbackOpen] = useState(false);
+  const externalStateBackend = workspace?.attributes?.externalStateBackend ?? false;
   const [rollingBack, setRollingBack] = useState(false);
   const [nodes, setNodes] = useState<Node<Resource | ErrorResource>[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -347,7 +348,17 @@ export const States = ({
       <div className="state-version-toolbar">
         <Space wrap size={8}>
           <DownloadState stateUrl={current.output} manageState={manageState} diagramRef={diagramRef} />
-          <Button icon={<RollbackOutlined />} danger disabled={!manageState} onClick={() => setRollbackOpen(true)}>
+          <Button
+            icon={<RollbackOutlined />}
+            danger
+            disabled={!manageState || externalStateBackend}
+            title={
+              externalStateBackend
+                ? "This workspace keeps its state in an external backend. Roll it back there."
+                : undefined
+            }
+            onClick={() => setRollbackOpen(true)}
+          >
             Roll back to this version
           </Button>
         </Space>

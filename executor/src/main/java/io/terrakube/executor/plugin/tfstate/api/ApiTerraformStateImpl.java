@@ -366,6 +366,38 @@ public class ApiTerraformStateImpl implements TerraformState {
     }
 
     @Override
+    public boolean isLatestRecordedState(TerraformJob terraformJob, String rawState) {
+        if (rawState == null || rawState.isBlank()) {
+            return false;
+        }
+        try {
+            TerraformStateMetadata metadata = terraformStateMetadataService.extractMetadata(rawState);
+            String path = String.format(
+                    "/api/v1/internal/storage/organization/%s/workspace/%s/job/%s/state/latest/matches?serial=%d&lineage=%s&md5=%s",
+                    terraformJob.getOrganizationId(), terraformJob.getWorkspaceId(), terraformJob.getJobId(),
+                    metadata.getSerial(),
+                    java.net.URLEncoder.encode(metadata.getLineage(), StandardCharsets.UTF_8),
+                    java.net.URLEncoder.encode(metadata.getMd5(), StandardCharsets.UTF_8));
+            String token = resolveServiceToken(
+                    terraformJob.getOrganizationId(), terraformJob.getJobId(), terraformJob.getStepId());
+            HttpRequest request = HttpRequest.newBuilder(buildApiUri(path))
+                    .timeout(Duration.ofSeconds(30))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .GET()
+                    .build();
+            HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
+            return response.statusCode() == 200 && "true".equals(response.body().trim());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (IOException | RuntimeException e) {
+            log.warn("Could not compare the state of job {} with the version recorded last: {}",
+                    terraformJob.getJobId(), e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    @Override
     public String saveBufferedOutput(String organizationId, String jobId, String stepId,
                                      StepOutputBuffer output, String outputError) {
         if (output == null) {

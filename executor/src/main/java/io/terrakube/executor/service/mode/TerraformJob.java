@@ -1,5 +1,6 @@
 package io.terrakube.executor.service.mode;
 
+import io.terrakube.common.job.ExternalStateStepType;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -64,6 +65,9 @@ public class TerraformJob {
     // does not restrict apply to its branch, and from an API that does not send it.
     private String requireCommitOnBranch;
     private boolean tofu;
+    // Set from the step type: the state stays in the backend the workspace's code declares.
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private boolean externalStateBackend;
     private String agentUrl;
     @ToString.Exclude
     private Map<String, AwsWebIdentity> awsProviderIdentities;
@@ -128,4 +132,8 @@ public class TerraformJob {
         }
     }
 
+    public void setType(String type) {
+        this.externalStateBackend = ExternalStateStepType.matches(type);
+        this.type = ExternalStateStepType.plain(type);
+    }
 }

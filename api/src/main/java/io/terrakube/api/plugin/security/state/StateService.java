@@ -340,6 +340,26 @@ public class StateService {
       };
    }
 
+   // A plan may record a version only for an external state backend: a copy for the UI, never the state itself
+   public boolean isStepHistoryWriteAuthorized(UUID stepId) {
+      if (isStepWriteAuthorized(stepId)) {
+         return true;
+      }
+      if (stepId == null || stepRepository == null || tclService == null) {
+         return false;
+      }
+      Optional<Step> stepOptional = stepRepository.findById(stepId);
+      if (stepOptional.isEmpty() || stepOptional.get().getJob() == null) {
+         return false;
+      }
+      Job job = stepOptional.get().getJob();
+      if (job.getWorkspace() == null || !job.getWorkspace().isExternalStateBackend()) {
+         return false;
+      }
+      String flowType = tclService.getFlowTypeForStep(job, stepOptional.get().getStepNumber());
+      return "terraformPlan".equals(flowType) || "terraformPlanDestroy".equals(flowType);
+   }
+
    @Transactional(readOnly = true)
    public HttpBackendAccessResult authorizeHttpBackendAccess(String authorizationHeader, String organizationId, String workspaceId) {
       return authorizeHttpBackendAccess(authorizationHeader, organizationId, workspaceId, false);

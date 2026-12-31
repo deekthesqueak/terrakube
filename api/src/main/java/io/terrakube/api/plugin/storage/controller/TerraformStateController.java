@@ -18,6 +18,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -32,6 +33,7 @@ import io.terrakube.api.plugin.storage.StorageTypeService;
 import io.terrakube.api.repository.ArchiveRepository;
 import io.terrakube.api.repository.HistoryRepository;
 import io.terrakube.api.repository.WorkspaceRepository;
+import io.terrakube.api.rs.workspace.Workspace;
 import io.terrakube.api.rs.workspace.history.History;
 import io.terrakube.api.rs.workspace.history.archive.Archive;
 
@@ -85,6 +87,9 @@ public class TerraformStateController {
     @PreAuthorize("@stateService.hasReadStatePermission(authentication, #organizationId, #workspaceId)")
     public @ResponseBody byte[] getCurrentTerraformState(@PathVariable("organizationId") String organizationId,
             @PathVariable("workspaceId") String workspaceId) {
+        if (hasExternalStateBackend(workspaceId)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This workspace keeps its state in an external backend");
+        }
         return storageTypeService.getCurrentTerraformState(organizationId, workspaceId);
     }
 
@@ -253,6 +258,11 @@ public class TerraformStateController {
         log.info("Rolling back workspace {} in organization {} to state {}", workspaceId, organizationId,
                 stateFilename);
 
+        if (hasExternalStateBackend(workspaceId)) {
+            return ResponseEntity.status(409)
+                    .body("This workspace keeps its state in an external backend, roll it back there");
+        }
+
         // Retrieve the previous JSON state
         byte[] previousJsonState = storageTypeService.getTerraformStateJson(organizationId, workspaceId,
                 stateFilename);
@@ -307,6 +317,12 @@ public class TerraformStateController {
 
         log.info("State rollback successful for workspace: {}", workspaceId);
         return ResponseEntity.status(201).body("Rollback successful");
+    }
+
+    private boolean hasExternalStateBackend(String workspaceId) {
+        return workspaceRepository.findById(UUID.fromString(workspaceId))
+                .map(Workspace::isExternalStateBackend)
+                .orElse(false);
     }
 
 }

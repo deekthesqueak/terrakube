@@ -110,7 +110,7 @@ describe("WorkspaceDetails", () => {
     "fields[workspace]=allowRemoteApply,branch,costCurrency,costUpdatedAt,createdBy,createdDate,currentMonthlyCost," +
     "defaultTemplate,deleted,description,driftAdd,driftAutoPaused,driftAutoRemediate,driftChange,driftConsecutiveFailures," +
     "driftCron,driftDestroy,driftDetectionEnabled,driftFirstSeen,driftJobId,driftLastChecked,driftScheduleMode,driftStatus," +
-    "driftTimezone,executionMode,folder," +
+    "driftTimezone,executionMode,externalStateBackend,folder," +
     "inheritExecutionMode,inheritAgent,effectiveExecutionMode,effectiveAgentId," +
     "globalRemoteState,iacType,lastJobDate,lastJobStatus,lockDescription,locked,moduleSshKey,name," +
     "policyComplianceStatus,policyHardViolations,policySoftViolations,projectRemoteState,requireApproveToApply," +

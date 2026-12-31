@@ -337,6 +337,7 @@ export default function AppSidebar({
     { key: "webhook", label: "Webhook", path: "webhook", icon: <ApiOutlined /> },
     { key: "notifications", label: "Notifications", path: "notifications", icon: <BellOutlined /> },
     { key: "drift", label: "Drift detection", path: "drift", icon: <SwapOutlined /> },
+    { key: "state-backend", label: "State backend", path: "state-backend", icon: <DatabaseOutlined /> },
     { key: "state-shared", label: "State shared", path: "state-shared", icon: <ShareAltOutlined /> },
     { key: "team-access", label: "Team access", path: "team-access", icon: <TeamOutlined /> },
     { key: "advanced", label: "Destruction and deletion", path: "advanced", icon: <DeleteOutlined /> },

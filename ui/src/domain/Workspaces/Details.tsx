@@ -142,6 +142,7 @@ const WORKSPACE_SETTINGS_SECTION_LABELS: Record<string, string> = {
   webhook: "Webhook",
   notifications: "Notifications",
   drift: "Drift detection",
+  "state-backend": "State backend",
   "state-shared": "State shared",
   "team-access": "Team access",
   advanced: "Destruction and deletion",

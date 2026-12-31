@@ -29,6 +29,9 @@ jest.mock("../Notifications", () => ({
 jest.mock("../Advanced", () => ({
   WorkspaceAdvanced: (props: any) => <Marker name="advanced" manageWorkspace={props.manageWorkspace} />,
 }));
+jest.mock("../StateBackend", () => ({
+  WorkspaceStateBackend: (props: any) => <Marker name="state-backend" manageWorkspace={props.manageWorkspace} />,
+}));
 jest.mock("../StateShared", () => ({
   WorkspaceStateShared: (props: any) => <Marker name="state" manageWorkspace={props.manageWorkspace} />,
 }));

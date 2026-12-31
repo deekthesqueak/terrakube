@@ -1602,6 +1602,31 @@ class RemoteTfeServiceTest {
                 () -> service.getCurrentOutputs(workspace.getId().toString(), user));
     }
 
+    @Test
+    void anExternalStateBackendAnswersStateRequestsWithAConflictInsteadOfNoState() {
+        RemoteTfeService service = remoteTfeService();
+        Organization organization = organization("sample-org");
+        Team adminTeam = team("admins");
+        organization.setTeam(List.of(adminTeam));
+        Workspace workspace = workspace("app", organization);
+        workspace.setExternalStateBackend(true);
+        when(workspaceRepository.findById(workspace.getId())).thenReturn(Optional.of(workspace));
+        when(workspaceRepository.getReferenceById(workspace.getId())).thenReturn(workspace);
+        JwtAuthenticationToken user = currentUser();
+        when(teamTokenService.getCurrentGroups(user)).thenReturn(List.of("admins"));
+        when(rbacService.canManageState(adminTeam)).thenReturn(true);
+        String id = workspace.getId().toString();
+
+        for (org.junit.jupiter.api.function.Executable request : List.<org.junit.jupiter.api.function.Executable>of(
+                () -> service.getCurrentWorkspaceState(id, user),
+                () -> service.getCurrentOutputs(id, user),
+                () -> service.createWorkspaceState(id, uploadedState(), user))) {
+            var refused = assertThrows(io.terrakube.api.rs.hooks.workspace.WorkspaceManagementException.class, request);
+            assertEquals(409, refused.getStatus());
+        }
+        Mockito.verifyNoInteractions(storageTypeService);
+    }
+
     /**
      * An organization whose single team manages workspaces; tags and workspace tags are kept in memory
      * behind the repository mocks.

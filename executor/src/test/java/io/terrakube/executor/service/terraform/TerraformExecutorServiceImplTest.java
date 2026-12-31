@@ -318,6 +318,178 @@ class TerraformExecutorServiceImplTest {
     }
 
     @Test
+    void planWritesNoBackendOverrideForAnExternalStateBackend() throws Exception {
+        TerraformExecutorServiceImpl subject = subject();
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+        when(terraformState.rejectsBackendConfigArguments()).thenReturn(true);
+        String original = "-backend-config=bucket=tenant-state";
+        terraformJob.getEnvironmentVariables().put("TF_CLI_ARGS_init", original);
+        terraformJob.getVariables().put("org_id", "abc");
+
+        when(terraformClient.init(any(TerraformProcessData.class), any(Consumer.class), any()))
+                .thenReturn(CompletableFuture.completedFuture(false));
+
+        subject.plan(terraformJob, tempDir.toFile(), false);
+
+        verify(terraformClient).init(
+                argThat(data -> "abc".equals(data.getTerraformEnvironmentVariables().get("TF_VAR_org_id"))),
+                any(), any());
+        assertFalse(terraformJob.getEnvironmentVariables().containsKey("TF_VAR_org_id"));
+        verify(terraformState, Mockito.never()).getBackendStateFile(anyString(), anyString(), any(), any(), any(File.class), anyString());
+        verify(terraformState, Mockito.never()).getBackendEnvironmentVariables(anyString(), anyString(), any(), any());
+        verify(terraformClient).init(
+                argThat(data -> original.equals(data.getTerraformEnvironmentVariables().get("TF_CLI_ARGS_init"))),
+                any(), any());
+    }
+
+    private void declareBackend(String type) throws Exception {
+        Files.createDirectories(tempDir.resolve(".terraform"));
+        Files.writeString(tempDir.resolve(".terraform/terraform.tfstate"), "{\"backend\":{\"type\":\"" + type + "\"}}");
+    }
+
+    private TerraformExecutorServiceImpl subjectWithASuccessfulPlan() throws Exception {
+        declareBackend("gcs");
+        TerraformExecutorServiceImpl subject = spy(subject());
+        when(terraformClient.init(any(TerraformProcessData.class), any(Consumer.class), any()))
+                .thenReturn(CompletableFuture.completedFuture(true));
+        // Without this, the real JSON plan client fetches the live release lists over the network.
+        TerraformClient jsonPlanClient = Mockito.mock(TerraformClient.class);
+        when(jsonPlanClient.planDetailExitCode(any(TerraformProcessData.class), any(Consumer.class), any()))
+                .thenReturn(CompletableFuture.completedFuture(0));
+        doReturn(jsonPlanClient).when(subject).buildJsonEnabledPlanClient();
+        return subject;
+    }
+
+    @Test
+    void planRecordsTheStateItReadForAnExternalStateBackend() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+        terraformJob.getEnvironmentVariables().put("TF_VAR_org_id", "abc");
+        when(terraformClient.show(any(TerraformProcessData.class), any(Consumer.class), any())).thenAnswer(call -> {
+            call.<Consumer<String>>getArgument(1).accept("{\"values\":{}}");
+            return CompletableFuture.completedFuture(true);
+        });
+        when(terraformClient.statePull(any(TerraformProcessData.class), any(Consumer.class), any())).thenAnswer(call -> {
+            call.<Consumer<String>>getArgument(1).accept("{\"serial\":7}");
+            return CompletableFuture.completedFuture(true);
+        });
+
+        subject.plan(terraformJob, tempDir.toFile(), false);
+
+        verify(terraformClient).statePull(
+                argThat(data -> "abc".equals(data.getTerraformEnvironmentVariables().get("TF_VAR_org_id"))),
+                any(), any());
+        verify(terraformState).saveStateJson(eq(terraformJob), org.mockito.ArgumentMatchers.contains("values"),
+                org.mockito.ArgumentMatchers.contains("serial"));
+    }
+
+    @Test
+    void planRecordsNoStateThatIsTheVersionRecordedLast() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+        when(terraformClient.show(any(TerraformProcessData.class), any(Consumer.class), any())).thenAnswer(call -> {
+            call.<Consumer<String>>getArgument(1).accept("{\"values\":{}}");
+            return CompletableFuture.completedFuture(true);
+        });
+        when(terraformClient.statePull(any(TerraformProcessData.class), any(Consumer.class), any())).thenAnswer(call -> {
+            call.<Consumer<String>>getArgument(1).accept("{\"serial\":7}");
+            return CompletableFuture.completedFuture(true);
+        });
+        when(terraformState.isLatestRecordedState(eq(terraformJob), org.mockito.ArgumentMatchers.contains("serial")))
+                .thenReturn(true);
+
+        subject.plan(terraformJob, tempDir.toFile(), false);
+
+        verify(terraformState, never()).saveStateJson(any(), any(), any());
+    }
+
+    @Test
+    void planRecordsNoStateWhenTheExternalBackendHoldsNone() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+        when(terraformClient.show(any(TerraformProcessData.class), any(Consumer.class), any()))
+                .thenReturn(CompletableFuture.completedFuture(true));
+        when(terraformClient.statePull(any(TerraformProcessData.class), any(Consumer.class), any()))
+                .thenReturn(CompletableFuture.completedFuture(true));
+
+        subject.plan(terraformJob, tempDir.toFile(), false);
+
+        verify(terraformState, never()).saveStateJson(any(), any(), any());
+    }
+
+    @Test
+    void planDoesNotRunWithAnExternalBackendThatLosesTheState() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+        declareBackend("local");
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+
+        assertFalse(subject.plan(terraformJob, tempDir.toFile(), false).isSuccessfulExecution());
+
+        verify(subject, never()).buildJsonEnabledPlanClient();
+    }
+
+    @Test
+    void applyDoesNotRunWithAnExternalBackendThatLosesTheState() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+        declareBackend("local");
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+
+        assertFalse(subject.apply(terraformJob, tempDir.toFile()).isSuccessfulExecution());
+
+        verify(subject, never()).buildJsonEnabledApplyClient();
+    }
+
+    @Test
+    void planRecordsNoStateForAManagedBackend() throws Exception {
+        TerraformExecutorServiceImpl subject = subjectWithASuccessfulPlan();
+
+        subject.plan(createJob(), tempDir.toFile(), false);
+
+        verify(terraformClient, never()).statePull(any(), any(), any());
+        verify(terraformState, never()).saveStateJson(any(), any(), any());
+    }
+
+    @Test
+    void stateReadsGetOnlyBackendCredentialsForAManagedBackend() {
+        TerraformJob terraformJob = createJob();
+        terraformJob.setEnvironmentVariables(new java.util.HashMap<>(java.util.Map.of(
+                "GOOGLE_OAUTH_ACCESS_TOKEN", "token",
+                "TF_VAR_org_id", "abc",
+                "TF_CLI_ARGS_plan", "-lock=false")));
+        terraformJob.setVariables(new java.util.HashMap<>(java.util.Map.of("environment", "dev")));
+
+        assertEquals(java.util.Map.of("GOOGLE_OAUTH_ACCESS_TOKEN", "token"),
+                TerraformExecutorServiceImpl.stateReadEnvironment(terraformJob));
+    }
+
+    @Test
+    void stateReadsAlsoGetInputVariablesForAnExternalStateBackend() {
+        TerraformJob terraformJob = createJob();
+        terraformJob.setExternalStateBackend(true);
+        terraformJob.setEnvironmentVariables(new java.util.HashMap<>(java.util.Map.of(
+                "GOOGLE_OAUTH_ACCESS_TOKEN", "token",
+                "TF_VAR_org_id", "abc",
+                "TF_CLI_ARGS_plan", "-lock=false")));
+        terraformJob.setVariables(new java.util.HashMap<>(java.util.Map.of(
+                "environment", "dev",
+                "org_id", "from-the-terraform-variable",
+                "structured", "{ a = 1 }")));
+        terraformJob.setHclVariables(new java.util.HashMap<>(java.util.Map.of("structured", "{ a = 1 }")));
+
+        assertEquals(java.util.Map.of(
+                        "GOOGLE_OAUTH_ACCESS_TOKEN", "token",
+                        "TF_VAR_org_id", "from-the-terraform-variable",
+                        "TF_VAR_environment", "dev"),
+                TerraformExecutorServiceImpl.stateReadEnvironment(terraformJob));
+    }
+
+    @Test
     void planResolvesVersionConstraintBeforeBuildingTerraformProcesses() throws Exception {
         TerraformExecutorServiceImpl subject = subject();
         TerraformJob terraformJob = createJob();

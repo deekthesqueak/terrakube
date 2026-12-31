@@ -5573,6 +5573,14 @@
           "optional": false
         },
         {
+          "name": "externalStateBackend",
+          "type": {
+            "kind": "boolean"
+          },
+          "nullable": false,
+          "optional": false
+        },
+        {
           "name": "folder",
           "type": {
             "kind": "string"

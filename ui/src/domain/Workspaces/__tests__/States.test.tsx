@@ -47,7 +47,13 @@ const version = (id: string, output: string, createdDate: string): FlatJobHistor
   }) as FlatJobHistory;
 
 // The parent owns the details flag; keep it in local state here.
-const StatefulStates = ({ history }: { history: FlatJobHistory[] }) => {
+const StatefulStates = ({
+  history,
+  workspace = { id: "ws-1" } as Workspace,
+}: {
+  history: FlatJobHistory[];
+  workspace?: Workspace;
+}) => {
   const [visible, setVisible] = useState(false);
   return (
     <MemoryRouter>
@@ -56,7 +62,7 @@ const StatefulStates = ({ history }: { history: FlatJobHistory[] }) => {
         runLink={(id) => ({ to: `/runs/${id}` })}
         stateDetailsVisible={visible}
         setStateDetailsVisible={setVisible}
-        workspace={{ id: "ws-1" } as Workspace}
+        workspace={workspace}
         onRollback={() => {}}
         manageState
       />
@@ -110,6 +116,23 @@ describe("States", () => {
     expect(clientGet).toHaveBeenCalledTimes(1);
     expect(clientGet).toHaveBeenCalledWith(`${storage}/2.json?sv=2024&sig=abc.json`);
     expect(apiGet).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])("with an external state backend %s, disables rollback: %s", async (externalStateBackend, disabled) => {
+    clientGet.mockResolvedValue({ data: { values: {} } });
+    render(
+      <StatefulStates
+        history={[version("1", "https://bucket.example.com/tfstate/1.json", "2026-01-01")]}
+        workspace={{ id: "ws-1", attributes: { externalStateBackend } } as Workspace}
+      />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Version 1" }));
+    const button = await screen.findByRole("button", { name: /Roll back to this version/ });
+    expect((button as HTMLButtonElement).disabled).toBe(disabled);
   });
 
   it("blocks rollback when the state URL is not on the Terrakube API", async () => {

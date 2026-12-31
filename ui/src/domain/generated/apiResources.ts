@@ -1423,6 +1423,7 @@ export const API_FIELDS = literal({
       driftStatus: f("driftStatus", "string", "nullable"),
       driftTimezone: f("driftTimezone", "string"),
       executionMode: f("executionMode", { enum: ExecutionMode }, "nullable"),
+      externalStateBackend: f("externalStateBackend", "boolean"),
       folder: f("folder", "string", "nullable"),
       globalRemoteState: f("globalRemoteState", "boolean"),
       iacType: f("iacType", "string", "nullable"),

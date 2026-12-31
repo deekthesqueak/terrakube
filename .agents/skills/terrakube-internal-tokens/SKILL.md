@@ -263,7 +263,7 @@ The Terraform state storage endpoint enforces multi-layered authorization:
     - `terraformApply`
     - `terraformDestroy`
     - `customScripts`
-  - **Security Invariant**: `terraformPlan` steps are strictly prevented from writing state, neutralizing rogue providers or malicious code executing during speculative plans.
+  - **Security Invariant**: `terraformPlan` steps are strictly prevented from writing state, neutralizing rogue providers or malicious code executing during speculative plans. The one thing a plan may record is a state version of a workspace with an external state backend, a copy that only the UI shows (see [the operator guide](../../../docs/ops/external-state-backend.md)).
 
 ### 2. Job Log & Context Access Gateway (`JobLogAccessService`)
 * **`EXECUTOR_SERVICE`**: Granted read and write access to the context and console output of the job its token names, and to no other job. Live log lines (`POST /logs`) are accepted only when every line belongs to that job.

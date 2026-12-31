@@ -1494,6 +1494,8 @@ public class RemoteTfeService {
                     "User does not have permission to manage state in this workspace");
         }
 
+        requireManagedState(workspace);
+
         String terraformState = null;
 
         if (stateData.getData().getAttributes().get("state") != null) {
@@ -1847,6 +1849,7 @@ public class RemoteTfeService {
                     "Unauthenticated access denied");
         }
         authorizeStateRead(workspace, currentUser);
+        requireManagedState(workspace);
 
         log.info("Searching for existing terraform state for {} in the storage service", workspace.getId());
         byte[] currentState;
@@ -3035,6 +3038,7 @@ public class RemoteTfeService {
             if (searchWorkspace.isPresent()) {
                 Workspace workspace = searchWorkspace.get();
                 authorizeStateRead(workspace, currentUser);
+                requireManagedState(workspace);
                 readCurrentStateOutputs(workspace).forEach((mapKey, mapValue) -> {
                     log.info("Processing Key output: {}", mapKey);
                     stateOutputs.getData().add(toStateVersionOutput(workspace, mapKey, mapValue));
@@ -3044,7 +3048,7 @@ public class RemoteTfeService {
             // Same reasoning as getCurrentWorkspaceState: a transient storage failure must not
             // look like "this workspace has no outputs" to a real Terraform CLI client (#3671).
             throw ex;
-        } catch (org.springframework.security.access.AccessDeniedException ex) {
+        } catch (org.springframework.security.access.AccessDeniedException | WorkspaceManagementException ex) {
             throw ex;
         } catch (Exception ex) {
             log.error(ex.getMessage());
@@ -3074,6 +3078,7 @@ public class RemoteTfeService {
             return null;
         }
         authorizeStateRead(workspace, currentUser);
+        requireManagedState(workspace);
 
         Map<String, Map<String, Object>> outputs;
         try {
@@ -3093,6 +3098,15 @@ public class RemoteTfeService {
         StateOutput stateOutput = new StateOutput();
         stateOutput.setData(toStateVersionOutput(workspace, outputName, output));
         return stateOutput;
+    }
+
+    // Terrakube does not hold this state: an empty answer would make the CLI plan to create everything again.
+    private static void requireManagedState(Workspace workspace) {
+        if (workspace.isExternalStateBackend()) {
+            throw new WorkspaceManagementException(409,
+                    "Workspace " + workspace.getName() + " keeps its state in an external backend, not in Terrakube."
+                            + " Use the backend its code declares.");
+        }
     }
 
     private Map<String, Map<String, Object>> readCurrentStateOutputs(Workspace workspace) throws JsonProcessingException {

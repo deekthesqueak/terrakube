@@ -59,6 +59,31 @@ class TerraformStateControllerTest {
     }
 
     @Test
+    void getCurrentTerraformState_IsRefusedForAnExternalStateBackend() {
+        io.terrakube.api.rs.workspace.Workspace workspace = new io.terrakube.api.rs.workspace.Workspace();
+        workspace.setExternalStateBackend(true);
+        when(workspaceRepository.findById(java.util.UUID.fromString(WS_ID))).thenReturn(java.util.Optional.of(workspace));
+
+        var refused = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                () -> controller.getCurrentTerraformState(ORG_ID, WS_ID));
+
+        assertEquals(HttpStatus.CONFLICT, refused.getStatusCode());
+        verifyNoInteractions(storageTypeService);
+    }
+
+    @Test
+    void rollbackToState_IsRefusedForAnExternalStateBackend() {
+        io.terrakube.api.rs.workspace.Workspace workspace = new io.terrakube.api.rs.workspace.Workspace();
+        workspace.setExternalStateBackend(true);
+        when(workspaceRepository.findById(java.util.UUID.fromString(WS_ID))).thenReturn(java.util.Optional.of(workspace));
+
+        ResponseEntity<String> response = controller.rollbackToState(ORG_ID, WS_ID, "history-1");
+
+        assertEquals(HttpStatus.CONFLICT, response.getStatusCode());
+        verifyNoInteractions(storageTypeService, historyRepository);
+    }
+
+    @Test
     void getHttpBackendState_Returns204WhenNoStateExists() {
         when(stateService.authorizeHttpBackendAccess(AUTH_HEADER, ORG_ID, WS_ID, false))
                 .thenReturn(StateService.HttpBackendAccessResult.allowed("100", "step-1"));

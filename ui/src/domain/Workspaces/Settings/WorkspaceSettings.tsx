@@ -6,6 +6,7 @@ import { WorkspaceWebhook } from "./Webhook";
 import { WorkspaceNotifications } from "./Notifications";
 import { WorkspaceDriftDetection } from "./DriftDetection";
 import { WorkspaceAdvanced } from "./Advanced";
+import { WorkspaceStateBackend } from "./StateBackend";
 import { WorkspaceStateShared } from "./StateShared";
 import { WorkspaceTeamAccess } from "./TeamAccess";
 import { useParams } from "react-router-dom";
@@ -102,6 +103,14 @@ export const WorkspaceSettings = ({
         );
       case "advanced":
         return <WorkspaceAdvanced workspace={workspace} manageWorkspace={manageWorkspace} />;
+      case "state-backend":
+        return (
+          <WorkspaceStateBackend
+            workspace={workspace}
+            manageWorkspace={manageWorkspace}
+            onWorkspaceUpdate={handleWorkspaceUpdate}
+          />
+        );
       case "state-shared":
         return (
           <WorkspaceStateShared

@@ -1,6 +1,7 @@
 package io.terrakube.api.plugin.scheduler.job.tcl.executor;
 
 import io.terrakube.api.plugin.vcs.VcsApiUrlValidator;
+import io.terrakube.common.job.ExternalStateStepType;
 import io.terrakube.api.plugin.vcs.OAuthUnavailableException;
 import io.terrakube.api.plugin.scheduler.job.tcl.TclService;
 import io.terrakube.api.rs.job.JobVia;
@@ -285,7 +286,9 @@ public class ExecutorService {
         executorContext.setOnFailureList(flow.getOnFailure());
         executorContext.setArtifactPatterns(resolveArtifactPatterns(flow.getArtifacts(), environmentVariables));
         executorContext.setMultiStepJob(stepRepository.countByJobId(job.getId()) > 1);
-        executorContext.setType(flow.getType());
+        executorContext.setType(job.getWorkspace().isExternalStateBackend()
+                ? ExternalStateStepType.of(flow.getType())
+                : flow.getType());
         executorContext.setIgnoreError(flow.isIgnoreError());
         executorContext.setRequireSavedPlan(flow.isRequireSavedPlan()
                 || (JobVia.WORKSPACE_DRIFT_REMEDIATE.getValue().equals(job.getVia())

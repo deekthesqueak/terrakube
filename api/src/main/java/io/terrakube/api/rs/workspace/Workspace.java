@@ -118,6 +118,10 @@ public class Workspace extends GenericAuditFields {
     @Column(name = "allow_remote_apply")
     private boolean allowRemoteApply = false;
 
+    // The state stays in the backend the workspace's code declares. Terrakube only keeps snapshots of it.
+    @Column(name = "external_state_backend", nullable = false)
+    private boolean externalStateBackend = false;
+
     @LifeCycleHookBinding(operation = LifeCycleHookBinding.Operation.UPDATE, phase = LifeCycleHookBinding.TransactionPhase.PRECOMMIT, hook = WorkspaceManageHook.class)
     @Column(name = "global_remote_state")
     private boolean globalRemoteState = true;

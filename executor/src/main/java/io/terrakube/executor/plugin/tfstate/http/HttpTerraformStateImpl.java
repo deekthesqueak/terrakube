@@ -162,6 +162,11 @@ public class HttpTerraformStateImpl implements TerraformState {
     }
 
     @Override
+    public boolean isLatestRecordedState(TerraformJob terraformJob, String rawState) {
+        return delegate != null && delegate.isLatestRecordedState(terraformJob, rawState);
+    }
+
+    @Override
     public String saveBufferedOutput(String organizationId, String jobId, String stepId, StepOutputBuffer output, String outputError) {
         return delegate != null ? delegate.saveBufferedOutput(organizationId, jobId, stepId, output, outputError) : null;
     }

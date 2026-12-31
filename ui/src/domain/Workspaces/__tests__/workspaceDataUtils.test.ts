@@ -353,6 +353,7 @@ describe("workspacePageRequest", () => {
       "effectiveAgentId",
       "effectiveExecutionMode",
       "executionMode",
+      "externalStateBackend",
       "folder",
       "globalRemoteState",
       "iacType",

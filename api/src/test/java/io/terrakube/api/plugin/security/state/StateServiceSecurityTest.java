@@ -736,6 +736,37 @@ class StateServiceSecurityTest {
     }
 
     @Test
+    void aPlanStepRecordsStateHistoryOnlyForAnExternalStateBackend() {
+        UUID stepId = UUID.randomUUID();
+        io.terrakube.api.rs.workspace.Workspace workspace = new io.terrakube.api.rs.workspace.Workspace();
+        io.terrakube.api.rs.job.Job job = new io.terrakube.api.rs.job.Job();
+        job.setId(101);
+        job.setWorkspace(workspace);
+        io.terrakube.api.rs.job.step.Step step = new io.terrakube.api.rs.job.step.Step();
+        step.setId(stepId);
+        step.setStepNumber(100);
+        step.setJob(job);
+        when(stepRepository.findById(stepId)).thenReturn(Optional.of(step));
+
+        when(tclService.getFlowTypeForStep(job, 100)).thenReturn("terraformPlan");
+        assertFalse(stateService.isStepHistoryWriteAuthorized(stepId));
+
+        workspace.setExternalStateBackend(true);
+        assertTrue(stateService.isStepHistoryWriteAuthorized(stepId));
+        assertFalse(stateService.isStepWriteAuthorized(stepId));
+
+        when(tclService.getFlowTypeForStep(job, 100)).thenReturn("policyEvaluation");
+        assertFalse(stateService.isStepHistoryWriteAuthorized(stepId));
+
+        when(tclService.getFlowTypeForStep(job, 100)).thenReturn("terraformApply");
+        workspace.setExternalStateBackend(false);
+        assertTrue(stateService.isStepHistoryWriteAuthorized(stepId));
+
+        assertFalse(stateService.isStepHistoryWriteAuthorized(null));
+        assertFalse(stateService.isStepHistoryWriteAuthorized(UUID.randomUUID()));
+    }
+
+    @Test
     void testHttpBackendStepWriteFailsClosedWhenStepOrJobMissing() {
         ReflectionTestUtils.setField(stateService, "internalJwtSecret", TEST_INTERNAL_SECRET);
 

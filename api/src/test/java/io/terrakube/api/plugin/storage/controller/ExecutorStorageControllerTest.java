@@ -562,10 +562,43 @@ class ExecutorStorageControllerTest {
     }
 
     @Test
+    void tellsWhetherAStateIsTheVersionRecordedLast() throws Exception {
+        Job job = mockBoundJob();
+        io.terrakube.api.repository.HistoryRepository histories = mock(io.terrakube.api.repository.HistoryRepository.class);
+        controller.setHistoryRepository(histories);
+        String url = "/api/v1/internal/storage/organization/{org}/workspace/{ws}/job/{job}/state/latest/matches";
+
+        when(histories.findFirstByWorkspaceOrderByCreatedDateDescIdDesc(job.getWorkspace())).thenReturn(Optional.empty());
+        mockMvc.perform(get(url, orgId, wsId, jobId).param("serial", "7").param("lineage", "abc").param("md5", "d41d")
+                        .principal(executorServiceAuth(applyStepId)))
+                .andExpect(status().isOk()).andExpect(content().string("false"));
+
+        io.terrakube.api.rs.workspace.history.History latest = new io.terrakube.api.rs.workspace.history.History();
+        latest.setSerial(7);
+        latest.setLineage("abc");
+        latest.setMd5("d41d");
+        when(histories.findFirstByWorkspaceOrderByCreatedDateDescIdDesc(job.getWorkspace())).thenReturn(Optional.of(latest));
+        mockMvc.perform(get(url, orgId, wsId, jobId).param("serial", "7").param("lineage", "abc").param("md5", "d41d")
+                        .principal(executorServiceAuth(applyStepId)))
+                .andExpect(status().isOk()).andExpect(content().string("true"));
+
+        mockMvc.perform(get(url, orgId, wsId, jobId).param("serial", "8").param("lineage", "abc").param("md5", "d41d")
+                        .principal(executorServiceAuth(applyStepId)))
+                .andExpect(content().string("false"));
+        mockMvc.perform(get(url, orgId, wsId, jobId).param("serial", "7").param("lineage", "abc").param("md5", "other")
+                        .principal(executorServiceAuth(applyStepId)))
+                .andExpect(content().string("false"));
+
+        mockMvc.perform(get(url, orgId, UUID.randomUUID(), jobId).param("serial", "7").param("lineage", "abc").param("md5", "d41d")
+                        .principal(executorServiceAuth(applyStepId)))
+                .andExpect(status().isForbidden());
+    }
+
+    @Test
     void uploadsStateJsonAndRawStateWithinJobWorkspaceScope() throws Exception {
         mockBoundJob();
         StateService stateService = mock(StateService.class);
-        when(stateService.isStepWriteAuthorized(applyStepId)).thenReturn(true);
+        when(stateService.isStepHistoryWriteAuthorized(applyStepId)).thenReturn(true);
         controller.setStateService(stateService);
 
         UUID stateId = UUID.randomUUID();
@@ -601,7 +634,7 @@ class ExecutorStorageControllerTest {
                 .andExpect(status().isBadRequest());
 
         // Read-only step (e.g. terraformPlan) blocked by StateService.isStepWriteAuthorized
-        when(stateService.isStepWriteAuthorized(planStepId)).thenReturn(false);
+        when(stateService.isStepHistoryWriteAuthorized(planStepId)).thenReturn(false);
         mockMvc.perform(put("/api/v1/internal/storage/organization/{org}/workspace/{ws}/job/{job}/state/{stateId}.raw.json",
                         orgId, wsId, jobId, UUID.randomUUID())
                         .principal(executorServiceAuth(planStepId))

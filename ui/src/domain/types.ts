@@ -682,6 +682,7 @@ export type WorkspaceAttributes = {
   terraformVersion: string;
   globalRemoteState?: boolean;
   projectRemoteState?: boolean;
+  externalStateBackend?: boolean;
   sharedIds?: string;
   policyComplianceStatus?: "COMPLIANT" | "NON_COMPLIANT" | "EXEMPTED" | "UNKNOWN";
   currentMonthlyCost?: number | string | null;
